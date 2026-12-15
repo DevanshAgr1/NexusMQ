@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NexusMQ — Distributed Network Broker & Protocol Console</title>
+  <link rel="stylesheet" href="/style.css?v=20261125_05">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d4ed8' stroke-width='2'><rect width='18' height='18' x='3' y='3' rx='2'/><path d='M3 9h18'/><path d='M9 21V9'/></svg>">
+</head>
+<body>
+
+  <!-- ─── Top Control Header ───────────────────────────────────────── -->
+  <header class="app-header">
+    <div class="header-container">
+      <div class="brand-section">
+        <div class="logo-mark">NMQ/v1</div>
+        <div class="brand-text">
+          <h1>
+            NexusMQ Protocol Engine
+            <span class="env-badge">PROD · TCP/7654</span>
+          </h1>
+          <p>LOW-LATENCY DISTRIBUTED MESSAGE BROKER &amp; WIRE PACKET ANALYZER</p>
+        </div>
+      </div>
+
+      <div class="header-status-group">
+        <div class="status-pill">
+          <span class="status-dot" id="brokerStatusDot"></span>
+          <span id="brokerStatusText">BROKER: CONNECTING...</span>
+        </div>
+        <div class="status-pill proto">
+          <span>MULTIPLEXER: WSAPOLL</span>
+        </div>
+        <div class="status-pill">
+          <span>SHM: Local\nexusmq_shm</span>
+        </div>
+
+        <div class="header-actions">
+          <button class="btn btn-success" id="btnStartBroker">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            Start
+          </button>
+          <button class="btn btn-danger" id="btnStopBroker" style="display:none;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/></svg>
+            Halt
+          </button>
+          <button class="btn" id="btnToggleTraffic" title="Toggle automated live TCP/IPC background simulator">
+            <span class="status-dot" id="trafficPulse"></span>
+            <span id="trafficText">Traffic: LIVE</span>
+          </button>
+          <button class="btn btn-primary" id="btnSeedDemo" title="Inject 9 multi-QoS frames across socket and memory queues">
+            Burst Frames
+          </button>
+          <button class="btn" id="btnPurgeQueue" title="Flush all buffered frames from ring window">
+            Purge Queue
+          </button>
+          <button class="btn btn-warning" id="btnFaultInject" title="Jump to CRC32 bit-flip & chaos testing">
+            Fault Test
+          </button>
+          <a href="/api/pcap/download" class="btn" title="Export captured frames as Wireshark .pcap file">
+            Export .pcap
+          </a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ─── Navigation Tabs ─────────────────────────────────────────── -->
+  <nav class="app-nav">
+    <div class="nav-container">
+      <button class="nav-tab active" data-target="monitor">[01] MONITOR &amp; SOCKETS</button>
+      <button class="nav-tab" data-target="dissector">[02] DISSECTOR</button>
+      <button class="nav-tab" data-target="producer">[03] TRANSMITTER</button>
+      <button class="nav-tab" data-target="consumer">[04] RECEIVER &amp; PROBE</button>
+      <button class="nav-tab" data-target="resilience">[05] RESILIENCE &amp; DLQ</button>
+      <button class="nav-tab" data-target="terminal">[06] CLI CONSOLE</button>
+    </div>
+  </nav>
+
+  <!-- ─── Main Workspace ──────────────────────────────────────────── -->
+  <main class="app-main">
+
+    <!-- ── TAB 1: MONITOR & SOCKETS ───────────────────────────────── -->
+    <div class="tab-pane active" id="monitor">
+      <div class="kpi-row">
+        <div class="kpi-card">
+          <div class="kpi-label">In-Flight Queue Depth</div>
+          <div class="kpi-value" id="kpiQueueDepth">0</div>
+          <div class="kpi-subtext" id="kpiQueuePercent">0.0% Capacity (8,192 slots)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Throughput Rate</div>
+          <div class="kpi-value" id="kpiThroughput">0.0 /s</div>
+          <div class="kpi-subtext" id="kpiBandwidth">0.0 Kbps (TCP 7654 + SHM)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Transmitted (TX)</div>
+          <div class="kpi-value" id="kpiEnqueued">0</div>
+          <div class="kpi-subtext">Frames persisted to WAL + buffer</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Delivered / Acked (RX)</div>
+          <div class="kpi-value" id="kpiDequeued">0</div>
+          <div class="kpi-subtext">Dequeued by socket &amp; IPC clients</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Bind Socket Endpoint</div>
+          <div class="kpi-value" style="font-size:1.15rem;" id="kpiShmSize">0.0.0.0:7654</div>
+          <div class="kpi-subtext">Winsock2 WSAPoll Multiplexer</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">High-Water Mark</div>
+          <div class="kpi-value" id="kpiPeak">0</div>
+          <div class="kpi-subtext">Peak sliding-window depth</div>
+        </div>
+      </div>
+
+      <div class="grid-2col">
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 4.24 4.24"/></svg>
+              Sliding-Window Ring Buffer (Flow Control)
+            </div>
+            <span class="panel-meta">Head / Tail Credit Window</span>
+          </div>
+          <div class="panel-body">
+            <div class="ring-visualizer">
+              <canvas id="ringCanvas" width="220" height="220"></canvas>
+              <div class="ring-legend">
+                <div class="legend-item"><span class="legend-swatch" style="background:#15803d;"></span> Head Index: <strong id="ringHeadText">0</strong></div>
+                <div class="legend-item"><span class="legend-swatch" style="background:#6d28d9;"></span> Tail Index: <strong id="ringTailText">0</strong></div>
+                <div class="legend-item"><span class="legend-swatch" style="background:#1d4ed8;"></span> Active In-Flight Window</div>
+                <div class="legend-item"><span class="legend-swatch" style="background:#d8d4ca;"></span> Free Flow Credit</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
+              64-Slot Wire Window Occupancy Grid
+            </div>
+            <span class="panel-meta">Modulo-64 window slice</span>
+          </div>
+          <div class="panel-body">
+            <div class="slot-grid" id="slotGrid"></div>
+            <div style="margin-top:0.9rem;">
+              <div class="panel-meta" style="margin-bottom:0.35rem; font-weight:700;">LIVE FRAME THROUGHPUT SPARKLINE (FRAMES/SEC)</div>
+              <canvas id="throughputChart" width="520" height="80" style="width:100%; height:80px; background:var(--bg-surface-alt); border:1px solid var(--border-subtle); border-radius:2px;"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/></svg>
+            Active TCP Socket Descriptors &amp; Network Table (Port 7654)
+          </div>
+          <div style="display:flex; gap:0.5rem; align-items:center;">
+            <span class="panel-meta">Live Windows netstat / Winsock2 inspection</span>
+            <button class="btn" id="btnRefreshSockets" style="padding:2px 8px; font-size:10px;">Refresh Table</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="data-table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Socket ID</th>
+                  <th>Protocol</th>
+                  <th>Local Endpoint</th>
+                  <th>Remote Peer</th>
+                  <th>TCP State</th>
+                  <th>PID</th>
+                  <th>Event Multiplexer</th>
+                  <th>Loopback RTT</th>
+                </tr>
+              </thead>
+              <tbody id="connectionsTableBody">
+                <tr><td colspan="8" style="text-align:center; color:var(--ink-muted); padding:1rem;">Inspecting socket table...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── TAB 2: WIRESHARK PROTOCOL DISSECTOR ────────────────────── -->
+    <div class="tab-pane" id="dissector">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+            Live Captured Frame Stream (Click Row to Dissect)
+          </div>
+          <div style="display:flex; gap:0.5rem;">
+            <button class="btn" id="btnRefreshPackets" style="padding:3px 9px; font-size:10px;">Rescan Frames</button>
+            <a href="/api/pcap/download" class="btn btn-primary" style="padding:3px 9px; font-size:10px;">Download .pcap</a>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="data-table-container" style="max-height:280px; overflow-y:auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>No.</th>
+                  <th>Time (s)</th>
+                  <th>Source</th>
+                  <th>Destination</th>
+                  <th>Protocol</th>
+                  <th>Length</th>
+                  <th>QoS Class</th>
+                  <th>Topic</th>
+                  <th>CRC32</th>
+                  <th>Payload Preview</th>
+                </tr>
+              </thead>
+              <tbody id="packetTableBody">
+                <tr><td colspan="10" style="text-align:center; color:var(--ink-muted); padding:1.5rem;">Scanning wire frames...</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="dissector-split">
+            <div>
+              <div class="panel-header" style="border:1px solid var(--border-hairline); border-bottom:none;">
+                <div class="panel-title">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
+                  Protocol Field Dissector (L2 ➔ L5)
+                </div>
+                <span class="panel-meta" id="selectedPacketLabel" style="color:var(--accent-cobalt); font-weight:700;">Frame #1</span>
+              </div>
+              <div class="proto-tree" id="protoTreeContainer">
+                <div style="color:var(--ink-muted); padding:0.75rem;">Select any packet row above to inspect decoded layer headers.</div>
+              </div>
+            </div>
+
+            <div>
+              <div class="panel-header" style="border:1px solid var(--border-hairline); border-bottom:none;">
+                <div class="panel-title">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>
+                  Wire Hexadecimal &amp; ASCII Dump
+                </div>
+                <span class="panel-meta">16-byte aligned octets</span>
+              </div>
+              <div class="hex-dump-box" id="hexDumpContainer">0000   4e 4d 51 01 01 20 00 00  00 18 00 00 00 00 00 00   NMQ.. ..........</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── TAB 3: PACKET TRANSMITTER & FRAME BUILDER ─────────────── -->
+    <div class="tab-pane" id="producer">
+      <div class="grid-asymmetric">
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              Packet Frame Assembly &amp; Socket Injector
+            </div>
+            <span class="panel-meta">TCP / IPC Transmitter</span>
+          </div>
+          <div class="panel-body">
+            <div class="form-group">
+              <label class="form-label">Transport Mechanism</label>
+              <div class="radio-group">
+                <div class="radio-btn active" data-mode="tcp">
+                  <strong>TCP Network Socket</strong>
+                  <span>Winsock2 Client (127.0.0.1:7654)</span>
+                </div>
+                <div class="radio-btn" data-mode="shm">
+                  <strong>Zero-Copy Shared Memory</strong>
+                  <span>Named Map (Local\nexusmq_shm)</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">QoS Priority Traffic Class</label>
+              <div class="radio-group">
+                <div class="radio-btn" data-prio="0">
+                  <strong style="color:var(--accent-red);">0: Critical</strong>
+                  <span>Preemptive Head Insert</span>
+                </div>
+                <div class="radio-btn" data-prio="1">
+                  <strong style="color:var(--accent-amber);">1: High</strong>
+                  <span>Expedited Queueing</span>
+                </div>
+                <div class="radio-btn active" data-prio="2">
+                  <strong>2: Medium</strong>
+                  <span>Standard Delivery</span>
+                </div>
+                <div class="radio-btn" data-prio="3">
+                  <strong style="color:var(--ink-secondary);">3: Low</strong>
+                  <span>Background Metric</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Routing Topic Identifier</label>
+              <input type="text" class="form-input" id="formTopic" value="sensor/telemetry">
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Payload Frame Body</label>
+              <textarea class="form-textarea" id="formPayload" rows="3">Telemetry frame: Core0=41.2C Core1=39.8C Load=12.4%</textarea>
+            </div>
+
+            <div class="grid-2col" style="margin-bottom:0.9rem; gap:0.75rem;">
+              <div>
+                <label class="form-label">Frame Count: <span id="formCountVal" style="color:var(--accent-cobalt);">1</span></label>
+                <input type="range" id="formCount" min="1" max="50" value="1" style="width:100%;">
+              </div>
+              <div>
+                <label class="form-label">Burst Delay (ms): <span id="formIntervalVal" style="color:var(--accent-cobalt);">20</span></label>
+                <input type="range" id="formInterval" min="0" max="250" value="20" step="10" style="width:100%;">
+              </div>
+            </div>
+
+            <button class="btn btn-primary" id="btnPublish" style="width:100%; justify-content:center; padding:0.65rem;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+              Transmit Frame Across Socket
+            </button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
+              Live 22-Byte NMQ Packed Wire Header
+            </div>
+            <span class="panel-meta" style="color:var(--accent-green); font-weight:700;">IEEE 802.3 CRC32</span>
+          </div>
+          <div class="panel-body">
+            <div class="wire-frame-box">
+              <div class="wire-fields-grid">
+                <div class="wire-field">
+                  <div class="wire-field-name">Magic Bytes (3B)</div>
+                  <div class="wire-field-val" id="fbMagic">0x4E 0x4D 0x51</div>
+                </div>
+                <div class="wire-field">
+                  <div class="wire-field-name">Version (1B)</div>
+                  <div class="wire-field-val" id="fbVersion">0x01</div>
+                </div>
+                <div class="wire-field">
+                  <div class="wire-field-name">Frame Type (1B)</div>
+                  <div class="wire-field-val" id="fbMsgType">0x01 (PUBLISH)</div>
+                </div>
+                <div class="wire-field">
+                  <div class="wire-field-name">Flags (1B)</div>
+                  <div class="wire-field-val" id="fbFlags">0x20</div>
+                </div>
+                <div class="wire-field">
+                  <div class="wire-field-name">Payload Len (4B)</div>
+                  <div class="wire-field-val" id="fbPayloadLen">- bytes</div>
+                </div>
+                <div class="wire-field">
+                  <div class="wire-field-name">Sequence ID (8B)</div>
+                  <div class="wire-field-val" id="fbMsgId">0x...</div>
+                </div>
+                <div class="wire-field" style="grid-column:span 2; border-color:var(--accent-green-border); background:var(--accent-green-soft);">
+                  <div class="wire-field-name" style="color:var(--accent-green);">CRC32 Checksum (4B Over Header+Payload)</div>
+                  <div class="wire-field-val" id="fbCRC32" style="color:var(--accent-green);">0x...</div>
+                </div>
+              </div>
+
+              <label class="form-label" style="margin-bottom:0.25rem;">Packed Wire Header Bytes (Hex):</label>
+              <div class="wire-bytes-bar" id="fbHeaderHex">Computing wire frame...</div>
+            </div>
+
+            <div style="margin-top:1rem;">
+              <label class="form-label">Transmitter Socket Log:</label>
+              <div class="console-log" id="producerLog">
+                <div>[READY] Transmitter initialized for TCP 127.0.0.1:7654</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── TAB 4: RECEIVER & NETWORK LATENCY PROBE ────────────────── -->
+    <div class="tab-pane" id="consumer">
+      <div class="grid-2col">
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+              Socket Consumer &amp; Frame Dequeue Controller
+            </div>
+            <span class="panel-meta">Mode follows Transmitter selection (TCP / SHM)</span>
+          </div>
+          <div class="panel-body">
+            <p style="color:var(--ink-secondary); margin-bottom:0.85rem; font-size:12px;">
+              Dequeues verified frames via TCP <code>PULL</code> / <code>PUBLISH</code> (127.0.0.1:7654) or directly via atomic SHM spinlocks, enforcing 4-level QoS preemption.
+            </p>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.9rem;">
+              <button class="btn btn-primary" id="btnConsumeOne">Dequeue 1 Frame</button>
+              <button class="btn btn-success" id="btnConsumeFive">Dequeue 5 Frames</button>
+              <button class="btn" id="btnConsumeBatch">Drain 10 Frames</button>
+              <button class="btn" id="btnToggleAutoDrain">Auto-Drain: OFF</button>
+            </div>
+            <div class="console-log" id="consumerFeed" style="max-height:280px;">
+              <div>[IDLE] Awaiting dequeue request...</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              Wire Latency &amp; Jitter Probe (NMQ PING/PONG)
+            </div>
+            <button class="btn btn-primary" id="btnRunPingProbe" style="padding:3px 9px; font-size:10px;">Run 5x Wire Probe</button>
+          </div>
+          <div class="panel-body">
+            <p style="color:var(--ink-secondary); margin-bottom:0.85rem; font-size:12px;">
+              Measures real TCP handshake duration and 22-byte binary <code>NMQ_MSG_PING (0x09)</code> ➔ <code>NMQ_MSG_PONG (0x0A)</code> round-trip latency against <code>127.0.0.1:7654</code>.
+            </p>
+            <div class="probe-stats-grid">
+              <div class="probe-stat"><span>TCP Handshake</span><strong id="probeHandshake">- ms</strong></div>
+              <div class="probe-stat"><span>Min RTT</span><strong id="probeMin">- ms</strong></div>
+              <div class="probe-stat"><span>Avg RTT</span><strong id="probeAvg" style="color:var(--accent-cobalt);">- ms</strong></div>
+              <div class="probe-stat"><span>Max RTT</span><strong id="probeMax">- ms</strong></div>
+              <div class="probe-stat"><span>Jitter</span><strong id="probeJitter">- ms</strong></div>
+            </div>
+            <div class="console-log" id="probeResultsLog" style="max-height:200px;">
+              <div>[PROBE] Click "Run 5x Wire Probe" to benchmark port 7654 RTT &amp; jitter.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── TAB 5: FAULT INJECTION & DLQ DURABILITY ───────────────── -->
+    <div class="tab-pane" id="resilience">
+      <div class="grid-2col">
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+              Network Fault Injection &amp; Chaos Verification
+            </div>
+            <span class="panel-meta">Live TCP Bit-Flip &amp; WAL Crash Test</span>
+          </div>
+          <div class="panel-body">
+            <p style="color:var(--ink-secondary); margin-bottom:1rem; font-size:12px;">
+              Transmits a corrupted frame (1-bit CRC32 inversion) across TCP port <code>7654</code> so the broker catches the mismatch, rejects with <code>NACK (0x05)</code>, and isolates it into the Dead-Letter Queue, or runs automated WAL crash recovery.
+            </p>
+            <div style="display:flex; flex-direction:column; gap:0.65rem;">
+              <button class="btn btn-warning" id="btnInjectCRC" style="justify-content:center; padding:0.6rem;">
+                Inject Live TCP CRC32 Bit-Flip Error
+              </button>
+              <button class="btn btn-danger" id="btnRunChaos" style="justify-content:center; padding:0.6rem;">
+                Run WAL Crash &amp; Recovery Benchmark (nmq-chaos)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="16" x="2" y="4" rx="2"/></svg>
+              Write-Ahead Log (WAL) Persistence Engine
+            </div>
+            <span id="walStatus" style="font-family:var(--font-mono); font-size:10px; font-weight:700; color:var(--accent-green);">ACTIVE</span>
+          </div>
+          <div class="panel-body">
+            <div class="wire-fields-grid" style="grid-template-columns:1fr 1fr;">
+              <div class="wire-field">
+                <div class="wire-field-name">WAL Binary Archive</div>
+                <div class="wire-field-val">nexusmq_wal.log</div>
+              </div>
+              <div class="wire-field">
+                <div class="wire-field-name">Size on Disk</div>
+                <div class="wire-field-val" id="walFileSize">0 KB</div>
+              </div>
+              <div class="wire-field">
+                <div class="wire-field-name">Sync Semantics</div>
+                <div class="wire-field-val" style="color:var(--accent-green);">_commit() / fsync()</div>
+              </div>
+              <div class="wire-field">
+                <div class="wire-field-name">Quarantined DLQ Count</div>
+                <div class="wire-field-val" id="dlqCount" style="color:var(--accent-red);">0</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+            Dead-Letter Queue (DLQ) — Corrupted &amp; Poisoned Frames
+          </div>
+          <button class="btn btn-danger" id="btnPurgeDLQ" style="padding:3px 9px; font-size:10px;">Purge DLQ</button>
+        </div>
+        <div class="panel-body">
+          <div class="data-table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Message ID</th>
+                  <th>Quarantine Reason</th>
+                  <th>Topic</th>
+                  <th>Frame Payload Snapshot</th>
+                  <th>Timestamp</th>
+                </tr>
+              </thead>
+              <tbody id="dlqTableBody">
+                <tr><td colspan="5" style="text-align:center; color:var(--ink-muted); padding:1.25rem;">No quarantined frames (buffer healthy).</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── TAB 6: DIAGNOSTICS CLI CONSOLE ─────────────────────────── -->
+    <div class="tab-pane" id="terminal">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
+            Network &amp; Broker Diagnostics Console
+          </div>
+          <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+            <button class="btn" onclick="runPresetCommand('netstat -ano | findstr 7654')">netstat :7654</button>
+            <button class="btn" onclick="runPresetCommand('ping -n 3 127.0.0.1')">ping loopback</button>
+            <button class="btn" onclick="runPresetCommand('ipconfig')">ipconfig</button>
+            <button class="btn" onclick="runPresetCommand('bin\\nmqctl.exe status')">nmqctl status</button>
+            <button class="btn" onclick="runPresetCommand('bin\\nmqctl.exe dlq-list')">nmqctl dlq-list</button>
+            <button class="btn" id="btnClearTerminal">Clear</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="terminal-shell">
+            <div class="terminal-output" id="terminalOutput">NexusMQ Production Diagnostics Shell
+Supported utilities: netstat, ping, ipconfig, tracert, nslookup, tasklist, bin\nmqctl.exe
+Click a preset button above or type any command below.
+
+PS C:\NexusMQ> </div>
+            <div class="terminal-input-bar">
+              <span class="terminal-prompt">PS C:\NexusMQ&gt;</span>
+              <input type="text" class="terminal-input" id="terminalInput" placeholder="Enter diagnostic command (e.g., netstat -ano | findstr 7654, bin\nmqctl.exe status)...">
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <script src="/app.js?v=20261125_05"></script>
+</body>
+</html>
