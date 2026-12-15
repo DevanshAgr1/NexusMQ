@@ -1,0 +1,11 @@
+bin/
+build/
+*.log
+*.dat
+__pycache__/
+*.o
+*.exe
+*.docx
+INTERVIEW_PITCH_DOCUMENT.md
+NexusMQ_Interview_Pitch.txt
+NexusMQ_Interview_Pitch.pdf
